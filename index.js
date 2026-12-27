@@ -1,14 +1,3 @@
-// ==========================================================
-// منع انهيار البرنامج بسبب أخطاء الجلسات أو الشبكة المؤقتة
-// ==========================================================
-process.on('unhandledRejection', (reason) => {
-    console.error('⚠️ Unhandled Rejection:', reason?.message || reason);
-});
-
-process.on('uncaughtException', (err) => {
-    console.error('⚠️ Uncaught Exception:', err?.message || err);
-});
-
 const {
     default: makeWASocket,
     useMultiFileAuthState,
@@ -110,9 +99,7 @@ async function generateReply(chatId, userMessage) {
             messages,
             model: MODEL,
             temperature: 0.8,
-            max_completion_tokens: 4096,
-            reasoning_effort: 'high',
-            reasoning_format: 'hidden'
+            max_tokens: 600
         });
         return (resp.choices[0]?.message?.content || '').trim();
     } catch (err) {
@@ -188,58 +175,73 @@ async function startUserbot() {
         if (type !== 'notify') return;
 
         for (const msg of messages) {
-            try {
-                if (!msg.message) continue;
-                const chatId = msg.key.remoteJid;
-                const msgId = msg.key.id;
-                const isFromMe = msg.key.fromMe;
-                const text = extractText(msg);
+            if (!msg.message) continue;
+            const chatId = msg.key.remoteJid;
+            const msgId = msg.key.id;
+            const isFromMe = msg.key.fromMe;
+            const text = extractText(msg);
 
-                if (!text || chatId === 'status@broadcast' || state.repliedIds.includes(msgId)) continue;
+            if (!text || chatId === 'status@broadcast' || state.repliedIds.includes(msgId)) continue;
 
-                // 1. أوامر التحكم الخاصة بك (تُرسل من حسابك الشخصي)
-                if (isFromMe) {
-                    if (text === 'اون') {
-                        state.isBotActive = true;
-                        state.isEmergency = false;
-                        firstSeen.clear();
-                        state.history = {};
-                        saveState();
-                        await sock.sendMessage(chatId, {
-                            text: '🤖 *تم تفعيل اليوزر بوت بنجاح.*\n' +
-                                  '👥 محادثة مستمرة وطليقة بالذكاء الاصطناعي مع الجميع دون قيود.\n' +
-                                  '⏱ انتظار 10 ثواني على الرسالة الأولى فقط لكل شخص.'
-                        });
-                        continue;
-                    }
-                    if (text === 'منشغل') {
-                        state.isBotActive = true;
-                        state.isEmergency = true;
-                        firstSeen.clear();
-                        state.history = {};
-                        saveState();
-                        await sock.sendMessage(chatId, {
-                            text: '🚨 *وضع الطوارئ مفعّل — المساعد يرد على الجميع.*\n' +
-                                  'مساعد القائد يتولى الردود الآن بجدية واحترافية دون قيود.\n' +
-                                  'لإيقافه: اكتب *اووف* أو عد للوضع العادي بـ *اون*.'
-                        });
-                        continue;
-                    }
-                    if (text === 'اووف') {
-                        state.isBotActive = false;
-                        state.isEmergency = false;
-                        saveState();
-                        await sock.sendMessage(chatId, { text: '📴 *تم إيقاف اليوزر بوت.*' });
-                        continue;
-                    }
+            // 1. أوامر التحكم الخاصة بك (تُرسل من حسابك الشخصي)
+            if (isFromMe) {
+                if (text === 'اون') {
+                    state.isBotActive = true;
+                    state.isEmergency = false;
+                    firstSeen.clear();
+                    state.history = {};
+                    saveState();
+                    await sock.sendMessage(chatId, {
+                        text: '🤖 *تم تفعيل اليوزر بوت بنجاح.*\n' +
+                              '👥 محادثة مستمرة وطليقة بالذكاء الاصطناعي مع الجميع دون قيود.\n' +
+                              '⏱ انتظار 10 ثواني على الرسالة الأولى فقط لكل شخص.'
+                    });
                     continue;
                 }
+                if (text === 'منشغل') {
+                    state.isBotActive = true;
+                    state.isEmergency = true;
+                    firstSeen.clear();
+                    state.history = {};
+                    saveState();
+                    await sock.sendMessage(chatId, {
+                        text: '🚨 *وضع الطوارئ مفعّل — المساعد يرد على الجميع.*\n' +
+                              'مساعد القائد يتولى الردود الآن بجدية واحترافية دون قيود.\n' +
+                              'لإيقافه: اكتب *اووف* أو عد للوضع العادي بـ *اون*.'
+                    });
+                    continue;
+                }
+                if (text === 'اووف') {
+                    state.isBotActive = false;
+                    state.isEmergency = false;
+                    saveState();
+                    await sock.sendMessage(chatId, { text: '📴 *تم إيقاف اليوزر بوت.*' });
+                    continue;
+                }
+                continue;
+            }
 
-                // 2. الرد في المحادثات الخاصة فقط عند التفعيل (يدعم @s.whatsapp.net و @lid)
-                const isPrivate = chatId.endsWith('@s.whatsapp.net') || chatId.endsWith('@lid');
-                if (!isPrivate || !state.isBotActive) continue;
+            // 2. الرد في المحادثات الخاصة فقط عند التفعيل (يدعم @s.whatsapp.net و @lid)
+            const isPrivate = chatId.endsWith('@s.whatsapp.net') || chatId.endsWith('@lid');
+            if (!isPrivate || !state.isBotActive) continue;
 
-                state.repliedIds.push(msgId);
-                saveState();
+            state.repliedIds.push(msgId);
+            saveState();
 
-                // انتظار 10 ثواني على أول رسالة فقط من كل شخص في الوضع العادي
+            // انتظار 10 ثواني على أول رسالة فقط من كل شخص في الوضع العادي
+            if (!state.isEmergency && !firstSeen.has(chatId)) {
+                await new Promise(res => setTimeout(res, 10000));
+                firstSeen.add(chatId);
+            }
+
+            const reply = await generateReply(chatId, text);
+            if (reply) {
+                addToHistory(chatId, 'user', text);
+                addToHistory(chatId, 'assistant', reply);
+                await sock.sendMessage(chatId, { text: reply }, { quoted: msg });
+            }
+        }
+    });
+}
+
+startUserbot();

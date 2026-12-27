@@ -244,4 +244,11 @@ async function startUserbot() {
     });
 }
 
+// مكتبة Baileys ترمي أحياناً أخطاء لا تعالجها (مثل bad-request عند طلب إعادة رسالة)
+// نسجّلها ونكمل بدل أن ينهار البوت، وأي خطأ آخر يبقى يوقف البرنامج كالمعتاد
+process.on('unhandledRejection', (err) => {
+    if (!err?.isBoom) throw err;
+    console.error('⚠️ خطأ من واتساب، البوت مستمر:', err.message);
+});
+
 startUserbot();
